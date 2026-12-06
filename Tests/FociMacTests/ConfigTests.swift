@@ -367,3 +367,177 @@ struct PathTests {
         }
     }
 }
+
+@MainActor
+struct ProjectLayoutConfigTests {
+    @Test func projectLayoutsTakeWhatTheyLeaveOutFromTheWorkspaceAndTheDefault() throws {
+        let c = try TOMLConfigSource.parse(
+            """
+            default-layout = 'tiles'
+            [workspaces]
+            w = { display = 'main', orientation = 'vertical' }
+            [[projects]]
+            name = 'Work'
+            [projects.layouts]
+            w = { weights = [2, 1] }
+            c = 'maximized'
+            x = { layout = 'maximized', orientation = 'horizontal', weights = [1.5, 0.5] }
+            [[projects]]
+            name = 'Pet'
+            """)
+        let work = try #require(c.project("Work"))
+        #expect(work.layouts["w"] == Layout(.tiles, orientation: .vertical, weights: [2, 1]))
+        #expect(work.layouts["c"] == Layout(.maximized))
+        #expect(work.layouts["x"] == Layout(.maximized, orientation: .horizontal, weights: [1.5, 0.5]))
+        #expect(c.project("Pet")?.layouts == [:])
+        #expect(c.layout(of: "w", project: "Work") == work.layouts["w"])
+        #expect(c.layout(of: "w", project: "Pet") == Layout(.tiles, orientation: .vertical))
+        #expect(c.layout(of: "w", project: nil) == Layout(.tiles, orientation: .vertical))
+        #expect(c.layout(of: "q", project: "Work") == Layout(.tiles))
+    }
+
+    @Test func workspacesTakeWeightsToo() throws {
+        let c = try TOMLConfigSource.parse("[workspaces]\nw = { layout = 'tiles', weights = [3, 1] }")
+        #expect(c.workspaceLayouts["w"] == Layout(.tiles, weights: [3, 1]))
+    }
+
+    @Test func badProjectLayoutsAreErrors() {
+        for bad in [
+            "layouts = 'tiles'", "[projects.layouts]\nw = 'bsp'", "[projects.layouts]\nw = 3",
+            "[projects.layouts]\nw = { weights = [1, 0] }", "[projects.layouts]\nw = { weights = 2 }",
+            "[projects.layouts]\nw = { weights = ['a'] }", "[projects.layouts]\nw = { size = 2 }",
+            "[projects.layouts]\nw = { orientation = 'diagonal' }",
+        ] {
+            #expect(throws: ConfigError.self, "\(bad)") {
+                try TOMLConfigSource.parse("[[projects]]\nname = 'Work'\n" + bad)
+            }
+        }
+    }
+}
+
+@MainActor
+struct ConfigEditorTests {
+    let tiles = Layout(.tiles, weights: [2, 1])
+
+    func edit(_ text: String, ws: String = "w", project: String = "Work", layout: Layout? = nil) throws -> String {
+        try ConfigEditor.settingLayout(layout ?? tiles, project: project, workspace: ws, in: text)
+    }
+
+    @Test func aNewSectionGoesAfterTheProjectsKeysAndEverythingElseStays() throws {
+        let original = DefaultConfig.text
+        let edited = try edit(original)
+        let c = try TOMLConfigSource.parse(edited)
+        #expect(c.project("Work")?.layouts["w"] == tiles)
+        #expect(c.project("Pet")?.layouts == [:])
+        // Comments, order and formatting are as they were: only the section is new.
+        let before = original.components(separatedBy: "\n")
+        let after = edited.components(separatedBy: "\n")
+        #expect(after.filter { !before.contains($0) } == ["[projects.layouts]", "w = { layout = 'tiles', weights = [2.0, 1.0] }"])
+        var rest = after
+        rest.removeAll { $0 == "[projects.layouts]" || $0.hasPrefix("w = { layout = 'tiles'") }
+        #expect(rest.filter { !$0.isEmpty } == before.filter { !$0.isEmpty })
+        let at = try #require(after.firstIndex(of: "[projects.layouts]"))
+        #expect(after[at - 2] == "name = 'Work'")
+    }
+
+    @Test func otherWorkspacesAreAddedAndTheSameOneIsReplaced() throws {
+        var text = try edit(DefaultConfig.text)
+        text = try edit(text, ws: "c", layout: Layout(.maximized))
+        text = try edit(text, ws: "w", layout: Layout(.tiles, orientation: .vertical))
+        let c = try TOMLConfigSource.parse(text)
+        #expect(c.project("Work")?.layouts == ["c": Layout(.maximized), "w": Layout(.tiles, orientation: .vertical)])
+        let lines = text.components(separatedBy: "\n")
+        #expect(lines.filter { $0 == "[projects.layouts]" }.count == 1)
+        #expect(lines.filter { $0.hasPrefix("w = 'tiles'") || $0.hasPrefix("w = { layout") }.count == 1)
+    }
+
+    @Test func onlyWhatDiffersFromTheWorkspaceIsWritten() throws {
+        let text = "[workspaces]\nw = { display = 'main', layout = 'tiles', orientation = 'vertical' }\n[[projects]]\nname = 'Work'\n"
+        let same = try edit(text, layout: Layout(.tiles, orientation: .vertical))
+        #expect(same.contains("\nw = 'tiles'\n"))
+        let other = try edit(text, layout: Layout(.tiles, orientation: .auto, weights: [1.5, 0.5]))
+        #expect(other.contains("w = { layout = 'tiles', orientation = 'auto', weights = [1.5, 0.5] }"))
+        // A project's layout without sizes under a workspace that has some: written as equal sizes.
+        let sized = "[workspaces]\nw = { layout = 'tiles', weights = [3, 1] }\n[[projects]]\nname = 'Work'\n"
+        let balanced = try edit(sized, layout: Layout(.tiles))
+        #expect(balanced.contains("weights = []"))
+        #expect(try TOMLConfigSource.parse(balanced).project("Work")?.layouts["w"] == Layout(.tiles))
+    }
+
+    @Test func aValueOverSeveralLinesIsNotSplit() throws {
+        let text = """
+            [[projects]]
+            name = 'Work'
+            apps = [
+              'chrome', # web
+              { app = 'kitty', autostart = false },
+            ]
+
+            [[projects]]
+            name = 'Pet'
+            """
+        let edited = try edit(text)
+        let lines = edited.components(separatedBy: "\n")
+        let close = try #require(lines.firstIndex(of: "]"))
+        #expect(lines[close + 2] == "[projects.layouts]")
+        #expect(try TOMLConfigSource.parse(edited).project("Work")?.layouts["w"] == tiles)
+        // The second project is untouched.
+        #expect(try TOMLConfigSource.parse(try edit(text, project: "Pet")).project("Work")?.layouts == [:])
+        #expect(lines.last == "name = 'Pet'")
+    }
+
+    @Test func anExistingSectionGetsTheEntryAfterItsLastOne() throws {
+        let text = """
+            [[projects]]
+            name = 'Work'
+
+            [projects.layouts]
+            # sizes
+            c = 'maximized'
+
+            [[projects]]
+            name = 'Pet'
+            """
+        let edited = try edit(text)
+        #expect(edited.contains("c = 'maximized'\nw = { layout"))
+        #expect(try TOMLConfigSource.parse(edited).project("Work")?.layouts.count == 2)
+    }
+
+    @Test func anInlineLayoutsLineIsWrittenAgain() throws {
+        let text = "[[projects]]\nname = 'Work'\nlayouts = { c = 'maximized' } # mine\n\n[[projects]]\nname = 'Pet'\n"
+        let edited = try edit(text)
+        #expect(edited.contains("layouts = { c = 'maximized', w = { layout = 'tiles', weights = [2.0, 1.0] } }\n"))
+        #expect(try TOMLConfigSource.parse(edited).project("Work")?.layouts.count == 2)
+    }
+
+    @Test func quotedKeysAndWindowsLineEndings() throws {
+        let text = "[[projects]]\r\nname = 'Work'\r\n"
+        let edited = try edit(text, ws: "display 1", layout: Layout(.tiles))
+        #expect(edited.contains("\"display 1\" = 'tiles'\r\n"))
+        #expect(!edited.replacingOccurrences(of: "\r\n", with: "").contains("\n"))
+        #expect(try TOMLConfigSource.parse(edited).project("Work")?.layouts["display 1"] == Layout(.tiles))
+    }
+
+    @Test func whatItCantEditSafelyIsAnErrorAndNotAGuess() throws {
+        #expect(throws: ConfigError.self) { try edit("[[projects]]\nname = 'Work'\n", project: "Nope") }
+        let dotted = "[[projects]]\nname = 'Work'\n[projects.layouts.c]\nlayout = 'tiles'\n"
+        #expect(throws: ConfigError.self) { try edit(dotted) }
+        #expect(throws: ConfigError.self) { try edit("gap = ", project: "Work") }
+    }
+
+    @Test func savingWritesTheFileThroughASymlink() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "foci-save-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let real = dir.appending(path: "dotfiles-config.toml")
+        let link = dir.appending(path: "config.toml")
+        try "# mine\n[[projects]]\nname = 'Work'\n".write(to: real, atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+
+        let source = TOMLConfigSource(url: link)
+        try source.saveLayout(tiles, project: "Work", workspace: "w")
+        #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: link.path)) == real.path)
+        #expect(try String(contentsOf: real, encoding: .utf8).hasPrefix("# mine\n"))
+        #expect(try source.load().project("Work")?.layouts["w"] == tiles)
+    }
+}

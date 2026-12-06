@@ -52,8 +52,14 @@ final class InMemoryStore: StateStore {
 @MainActor
 final class FixedConfigSource: ConfigSource {
     var config: Config
+    var savedLayouts: [(layout: Layout, project: String, workspace: String)] = []
+    var saveError: Error?
     init(_ config: Config) { self.config = config }
     func load() throws -> Config { config }
+    func saveLayout(_ layout: Layout, project: String, workspace: String) throws {
+        if let saveError { throw saveError }
+        savedLayouts.append((layout, project, workspace))
+    }
 }
 
 final class FakeClock: Clock, @unchecked Sendable {
@@ -112,14 +118,16 @@ struct Harness {
     let launcher = FakeLauncher()
     let store = InMemoryStore()
     let clock = FakeClock()
+    let configSource: FixedConfigSource
     let engine: Engine
 
     init(config: Config = .sample, ws: FakeWindowSystem = FakeWindowSystem(), state: State? = nil) {
         self.ws = ws
         store.state = state
+        configSource = FixedConfigSource(config)
         engine = Engine(
             config: config, windowSystem: ws, launcher: launcher, store: store,
-            configSource: FixedConfigSource(config), clock: clock)
+            configSource: configSource, clock: clock)
     }
 
     func record(_ id: UInt32) -> WindowRecord? { engine.state.windows[WindowID(id)] }

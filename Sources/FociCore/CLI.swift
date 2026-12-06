@@ -25,9 +25,11 @@ public enum CLIRequest: Equatable, Sendable {
 
     public static let repository = "https://github.com/egno/foci"
 
-    /// The GitHub release page of a version (`1.0.2`); the list of releases for a build outside a release (`dev`).
+    /// The GitHub release page of a version (`1.0.2`); the list of releases for a build outside a release: `dev`,
+    /// or past one (`1.0.2-3-g1a2b3c4`, `1.0.2-dirty`, see `scripts/version.sh`).
     public static func releaseURL(version: String) -> String {
-        version.first?.isNumber == true ? "\(repository)/releases/tag/v\(version)" : "\(repository)/releases"
+        let isRelease = version.first?.isNumber == true && version.allSatisfy { $0.isNumber || $0 == "." }
+        return isRelease ? "\(repository)/releases/tag/v\(version)" : "\(repository)/releases"
     }
 
     public static let usage = """
@@ -50,7 +52,7 @@ public enum CLIRequest: Equatable, Sendable {
                   move-workspace-to-display <display>, focus-display <display>
                   (<display>: next|prev, left|right|up|down, 1-9, main, built-in, ext 1..N, part of the model name),
                   focus next|prev, focus-app next|prev, focus-back, move next|prev,
-                  layout tiles|maximized|toggle|toggle-orientation, resize +N|-N, balance,
+                  layout tiles|maximized|toggle|toggle-orientation|reset|save, resize +N|-N, balance,
                   link [--follow] <project>|--active, unlink [--follow], float, reveal, launch <app>, mode <name>,
                   reload-config, exec <shell command>
         """

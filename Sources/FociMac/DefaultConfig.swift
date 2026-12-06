@@ -28,7 +28,8 @@ enum DefaultConfig {
         # 'maximized': every window fills the display (an accordion, see 'accordion-padding'), 'focus next|prev'
         # cycles through them.
         # 'tiles': windows side by side (landscape) or stacked (portrait). 'layout ...' commands change the layout
-        # of the focused workspace for the active project only; Foci remembers it.
+        # of the focused workspace for the active project only; Foci remembers it. 'layout save' writes it into this
+        # file as the project's layout of that workspace (see [[projects]]), 'layout reset' goes back to the file's.
         default-layout = 'maximized'
 
         # Key hints, like which-key in AstroNvim: in any mode but 'main' (after the leader key), a popup lists
@@ -68,7 +69,7 @@ enum DefaultConfig {
         # Workspace -> display: 'main' (menu bar), 'secondary' (the first other one in display order), a display
         # number (see 'display-order'), 'built-in', 'ext 2', or part of the model name. With three displays give the
         # third one its workspaces by number.
-        # Long form: x = { display = 'secondary', layout = 'tiles', orientation = 'vertical' }
+        # Long form: x = { display = 'secondary', layout = 'tiles', orientation = 'vertical', weights = [2, 1] }
         # Workspaces not listed here live on the display where they were first used.
         [workspaces]
         a = 'main'
@@ -112,6 +113,12 @@ enum DefaultConfig {
         # autostart (default true): when you switch to the app's workspace in this project and the project has
         # no window of the app, launch it.
         # key (default: the first letter of the name): what '{project}' in a binding key stands for.
+        # [projects.layouts] (after the project's keys): the layout of a workspace in this project, 'tiles' or
+        # { layout = 'tiles', orientation = 'vertical', weights = [2, 1] }; what it leaves out comes from [workspaces]
+        # and 'default-layout'. 'weights' are the sizes of the tiles in order (1 for missing ones); a window you
+        # resized keeps its size. 'layout save' writes the focused workspace's layout and tile sizes here:
+        #   [projects.layouts]
+        #   w = { layout = 'tiles', weights = [2, 1] }
         [[projects]]
         name = 'Pet'
         # apps = ['firefox', { app = 'vscode', autostart = false, open = ['~/src/pet'] }, { app = 'kitty', autostart = false }]
@@ -136,6 +143,7 @@ enum DefaultConfig {
         #                                      'repeat = true', each press goes further back in the last 'focus-history'
         #   move next|prev                     swap the focused window with its neighbour (tile order)
         #   layout tiles|maximized|toggle|toggle-orientation
+        #   layout save     write the layout and tile sizes into [[projects]] of this file    layout reset   back to them
         #   resize +N|-N (points)    balance
         #   link [--follow] <project>|--active    unlink [--follow]  float (toggle)
         #   launch <app>       focus the active project's window of the app, or launch it
@@ -355,6 +363,8 @@ enum DefaultConfig {
         m = 'layout maximized'
         o = 'layout toggle-orientation'
         b = 'balance'
+        s = { run = 'layout save', label = 'save to config' }
+        r = { run = 'layout reset', label = 'reset to config' }
         f = 'float'
         comma = { run = 'resize -50', label = 'narrower', repeat = true }
         period = { run = 'resize +50', label = 'wider', repeat = true }

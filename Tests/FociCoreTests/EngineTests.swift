@@ -639,8 +639,132 @@ struct TilingTests {
         let json = #"{"activeProject":"work","windows":{"7":{"workspace":"w","owner":"work","seq":3}}}"#
         let s = try JSONDecoder().decode(State.self, from: Data(json.utf8))
         #expect(s.activeProject == "work")
-        #expect(s.windows[WindowID(7)]?.weight == 1)
+        #expect(s.windows[WindowID(7)]?.weight == nil)
         #expect(s.layouts == [:])
+    }
+}
+
+@MainActor
+struct ProjectLayoutTests {
+    /// Work's workspace w is tiles 2:1; pet has no layout of its own. Two work windows, one pet window on w.
+    func harness(_ configure: (inout Config) -> Void = { _ in }) -> Harness {
+        var c = Config.sample
+        c.projects[0].layouts["w"] = Layout(.tiles, weights: [2, 1])
+        configure(&c)
+        let h = Harness(config: c)
+        h.ws.open(1, bundle: "com.google.Chrome", title: "work - Google Chrome")
+        h.ws.open(2, bundle: "com.google.Chrome", title: "work - Google Chrome")
+        h.ws.open(9, bundle: "com.google.Chrome", title: "pet - Google Chrome")
+        h.engine.run("workspace w; project work")
+        return h
+    }
+    let area = Display.left.visibleFrame
+
+    @Test func aProjectsLayoutAndTileSizesComeFromTheConfig() {
+        let h = harness()
+        #expect(h.engine.layout(of: "w") == Layout(.tiles, weights: [2, 1]))
+        #expect(abs(h.ws.frame(1).width - area.width * 2 / 3) < 0.001)
+        #expect(abs(h.ws.frame(2).width - area.width / 3) < 0.001)
+        h.engine.run("project pet")
+        #expect(h.engine.layout(of: "w").kind == .maximized)
+        #expect(h.ws.frame(9) == area)
+    }
+
+    @Test func aProjectsLayoutBeatsTheWorkspacesAndTheDefault() {
+        let h = harness {
+            $0.defaultLayout = Layout(.tiles)
+            $0.workspaceLayouts["w"] = Layout(.maximized)
+            $0.workspaceLayouts["c"] = Layout(.tiles, orientation: .vertical)
+        }
+        #expect(h.engine.layout(of: "w").kind == .tiles)
+        #expect(h.engine.layout(of: "c") == Layout(.tiles, orientation: .vertical))
+        h.engine.run("project pet")
+        #expect(h.engine.layout(of: "w").kind == .maximized)
+        #expect(h.engine.layout(of: "x") == Layout(.tiles))
+    }
+
+    @Test func layoutCommandsChangeTheKindAndKeepTheConfiguredSizes() {
+        let h = harness()
+        h.engine.run("layout toggle-orientation")
+        #expect(h.engine.layout(of: "w") == Layout(.tiles, orientation: .vertical, weights: [2, 1]))
+        #expect(abs(h.ws.frame(1).height - area.height * 2 / 3) < 0.001)
+        h.engine.run("layout maximized")
+        #expect(h.engine.layout(of: "w").kind == .maximized)
+        #expect(h.engine.state.layouts.values.allSatisfy { $0.weights.isEmpty })
+    }
+
+    @Test func resizingGrowsFromTheConfiguredSize() {
+        let h = harness()
+        h.ws.focused = WindowID(2)
+        h.engine.run("resize +120")
+        #expect(abs(h.ws.frame(2).width - (area.width / 3 + 120)) < 0.001)
+        #expect(abs(h.ws.frame(1).width - (area.width * 2 / 3 - 120)) < 0.001)
+        #expect(h.record(1)?.weight == nil)
+    }
+
+    @Test func balanceMakesTheTilesEqualAndResetBringsBackTheConfig() {
+        let h = harness()
+        h.engine.run("balance")
+        #expect(abs(h.ws.frame(1).width - area.width / 2) < 0.001)
+        h.engine.run("layout maximized; layout reset")
+        #expect(h.engine.state.layouts.isEmpty)
+        #expect(h.record(1)?.weight == nil)
+        #expect(h.engine.layout(of: "w") == Layout(.tiles, weights: [2, 1]))
+        #expect(abs(h.ws.frame(1).width - area.width * 2 / 3) < 0.001)
+    }
+
+    @Test func saveWritesTheLayoutAndTileSizesAndTheConfigTakesOver() {
+        let h = harness()
+        h.engine.run("layout toggle-orientation")
+        h.ws.focused = WindowID(2)
+        h.engine.run("resize +120")
+        let before = (h.ws.frame(1), h.ws.frame(2))
+
+        #expect(h.engine.run("layout save") == [])
+        let saved = h.configSource.savedLayouts
+        #expect(saved.count == 1)
+        #expect(saved[0].project == "work" && saved[0].workspace == "w")
+        #expect(saved[0].layout.kind == .tiles && saved[0].layout.orientation == .vertical)
+        // The tile sizes as they are now (vertical: heights), scaled to an average of 1 and rounded.
+        let h2 = area.height / 3 + 120
+        let expected = [(area.height - h2), h2].map { $0 / (area.height / 2) }
+        #expect(saved[0].layout.weights.count == 2)
+        #expect(zip(saved[0].layout.weights, expected).allSatisfy { abs($0 - $1) <= 0.005 })
+        #expect(h.engine.config.project("work")?.layouts["w"] == saved[0].layout)
+        // The runtime changes are gone, the config says the same, and nothing moved (but rounding).
+        #expect(h.engine.state.layouts.isEmpty)
+        #expect(h.record(2)?.weight == nil)
+        #expect(h.engine.layout(of: "w") == saved[0].layout)
+        #expect(abs(h.ws.frame(1).height - before.0.height) < 5 && abs(h.ws.frame(2).height - before.1.height) < 5)
+    }
+
+    @Test func savedWeightsAreScaledRoundedAndEmptyWhenEqual() {
+        #expect(Engine.savedWeights([]) == [])
+        #expect(Engine.savedWeights([1, 1, 1]) == [])
+        #expect(Engine.savedWeights([3.2, 3.2]) == [])
+        #expect(Engine.savedWeights([2, 1]) == [1.33, 0.67])
+        #expect(Engine.savedWeights([1, 1.001]) == [])
+    }
+
+    @Test func saveNeedsAnActiveProjectAndReportsWhatWentWrong() {
+        let h = harness()
+        h.engine.run("project --none")
+        #expect(h.engine.run("layout save") == ["layout save: no active project"])
+        #expect(h.configSource.savedLayouts.isEmpty)
+
+        h.engine.run("project work")
+        h.engine.run("layout maximized")
+        struct Boom: Error, CustomStringConvertible { let description = "boom" }
+        h.configSource.saveError = Boom()
+        #expect(h.engine.run("layout save") == ["layout save: boom"])
+        // Nothing was lost: the runtime layout is still there.
+        #expect(h.engine.layout(of: "w").kind == .maximized)
+    }
+
+    @Test func layoutsInOldStateFilesHaveNoWeights() throws {
+        let json = #"{"layouts":{"work|w":{"kind":"tiles","orientation":"auto"}}}"#
+        let s = try JSONDecoder().decode(State.self, from: Data(json.utf8))
+        #expect(s.layouts["work|w"] == Layout(.tiles))
     }
 }
 

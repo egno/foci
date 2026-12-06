@@ -9,6 +9,7 @@ build:
 test:
 	swift test
 
+# The saved version, or the git tag's when it differs, e.g. 1.0.4-dirty for a build with local changes.
 app:
 	scripts/bundle.sh
 

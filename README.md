@@ -19,7 +19,27 @@ A small macOS window manager for working on one project at a time, keyboard firs
 - **Maximized by default, tiles on demand.** Each workspace is `maximized` (windows fill the display as an
   accordion, like AeroSpace's: the edges of the windows behind the focused one show at its left and right, also on portrait displays,
   `accordion-padding` points, 30; `focus next|prev` cycles) or `tiles` (side by side on landscape, stacked on portrait; `move`, `resize`, `balance`). The layout is
-  remembered per project and workspace. `float` takes a window out of the layout.
+  remembered per project and workspace, and can be written down in the config: `layout save` puts the focused
+  workspace's layout and tile sizes into `[projects.layouts]` of the active project in `config.toml` (as text: your
+  comments and formatting stay), and `layout reset` drops what you changed since and goes back to the config's.
+  `float` takes a window out of the layout.
+
+  ```toml
+  [[projects]]
+  name = 'Work'
+
+  [projects.layouts]
+  w = { layout = 'tiles', weights = [2, 1] }   # two tiles, the first twice as wide
+  c = 'maximized'
+  x = { layout = 'tiles', orientation = 'vertical' }
+  ```
+
+  A project's layout takes what it leaves out from the workspace's (`[workspaces]`) and `default-layout`.
+  `weights` are the sizes of the tiles in order (1 for missing ones). A window you resized (or balanced) keeps its
+  size until `layout reset`. Foci never saves without checking: the edited file must parse to the old config plus
+  the one layout, else nothing is written. Layouts in other forms (`[projects.layouts.w]`, dotted keys) are read,
+  but `layout save` won't edit them. The leader menu `; l` has `s` save and `r` reset (in new configs; add them to
+  `[mode.layout.binding]` in an existing one).
 - **Linking.** Rules over bundle ID, process arguments (`--user-data-dir`, `--instance-group`) and window title
   link windows automatically and re-link them after app restarts. `link <project>` / `unlink` override the rules
   by hand.
@@ -142,6 +162,11 @@ make install                   # builds build/Foci.app, installs to ~/Applicatio
 make log                       # follow the log
 make release                   # build/Foci-<version>.dmg and .zip for a GitHub release (universal, signed with "Foci Release")
 ```
+
+The version of a build is the one saved in `Resources/Info.plist`, or the git tag's when they differ
+(`scripts/version.sh`): `1.0.4` on the tagged commit, `1.0.4-2-g1a2b3c4` two commits later, `1.0.4-dirty` with
+uncommitted changes. The menu's "Version …" item and `foci version` show it; for a build past a release the item
+opens the list of releases. `make release` always uses the saved version.
 
 With `start-at-login = true` (the default config) Foci registers itself as a login item; macOS may ask you to allow
 it in System Settings → General → Login Items.

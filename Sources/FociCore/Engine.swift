@@ -97,10 +97,54 @@ public final class Engine {
         return r
     }
 
-    /// The workspace's layout under the active project.
+    /// The workspace's layout under the active project: what `layout` commands chose, else the config's. The tile
+    /// sizes always come from the config; resized windows keep their own, see `tileWeights(in:)`.
     public func layout(of workspace: String) -> Layout {
-        state.layouts[State.focusKey(project: state.activeProject, workspace: workspace)]
-            ?? config.workspaceLayouts[workspace] ?? config.defaultLayout
+        let configured = config.layout(of: workspace, project: state.activeProject)
+        guard var l = state.layouts[State.focusKey(project: state.activeProject, workspace: workspace)] else {
+            return configured
+        }
+        l.weights = configured.weights
+        return l
+    }
+
+    /// Sizes of the workspace's tiles, in tile order: the window's own weight, else the layout's for its position.
+    private func tileWeights(in ws: String) -> [Double] {
+        let layout = layout(of: ws)
+        return tiledWindows(in: ws).enumerated().map { state.windows[$1]?.weight ?? layout.weight(at: $0) }
+    }
+
+    /// Weights as `layout save` writes them: scaled to an average of 1, two decimals; empty when all are equal.
+    static func savedWeights(_ weights: [Double]) -> [Double] {
+        guard !weights.isEmpty else { return [] }
+        let mean = weights.reduce(0, +) / Double(weights.count)
+        let scaled = weights.map { max(($0 / mean * 100).rounded() / 100, 0.01) }
+        return scaled.allSatisfy { $0 == 1 } ? [] : scaled
+    }
+
+    /// Forgets what was changed at runtime in the workspace under the active project: its layout and the tile sizes.
+    private func dropRuntimeLayout(in ws: String) {
+        state.layouts[State.focusKey(project: state.activeProject, workspace: ws)] = nil
+        for id in tiledWindows(in: ws) { state.windows[id]?.weight = nil }
+    }
+
+    /// Writes the workspace's layout and tile sizes to the config, under the active project. The config is then
+    /// what decides: the runtime changes are dropped.
+    private func saveLayout(of ws: String) -> String? {
+        guard let name = state.activeProject, let i = config.projects.firstIndex(where: { $0.name == name }) else {
+            return "layout save: no active project"
+        }
+        var l = layout(of: ws)
+        l.weights = Self.savedWeights(tileWeights(in: ws))
+        do {
+            try configSource.saveLayout(l, project: name, workspace: ws)
+        } catch {
+            return "layout save: \(error)"
+        }
+        config.projects[i].layouts[ws] = l
+        dropRuntimeLayout(in: ws)
+        apply()
+        return nil
     }
 
     /// The window in front of a workspace's accordion: the one last focused there under the active project.
@@ -524,6 +568,15 @@ public final class Engine {
             apply()
             focus(id)
 
+        case .layout(.save):
+            return saveLayout(of: focusedWorkspace)
+
+        case .layout(.reset):
+            let ws = focusedWorkspace
+            dropRuntimeLayout(in: ws)
+            apply()
+            focusBest(in: ws)
+
         case .layout(let change):
             let ws = focusedWorkspace
             var l = layout(of: ws)
@@ -535,7 +588,9 @@ public final class Engine {
                 let horizontal = Planner(displays: displays, gap: config.gap).isHorizontal(l, area)
                 l.kind = .tiles
                 l.orientation = horizontal ? .vertical : .horizontal
+            case .reset, .save: break
             }
+            l.weights = []
             state.layouts[State.focusKey(project: state.activeProject, workspace: ws)] = l
             apply()
             focusBest(in: ws)
@@ -549,8 +604,9 @@ public final class Engine {
             let area = display(of: ws).visibleFrame.insetBy(config.gap)
             let length = planner.tileLength(
                 count: list.count, area: area, horizontal: planner.isHorizontal(layout(of: ws), area))
-            let total = list.reduce(0) { $0 + state.windows[$1]!.weight }
-            let w = state.windows[id]!.weight
+            let weights = tileWeights(in: ws)
+            let total = weights.reduce(0, +)
+            let w = weights[list.firstIndex(of: id)!]
             // Choose the new weight so that the tile grows by exactly `points` (others shrink proportionally).
             let share = min(max(w / total + points / length, 0.05), 0.95)
             state.windows[id]!.weight = w + (share * total - w) / (1 - share)

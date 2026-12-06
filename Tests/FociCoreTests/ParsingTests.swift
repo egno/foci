@@ -12,6 +12,14 @@ struct ParsingTests {
                 == [.mode("main"), .exec("open -a Slack; echo hi")])
     }
 
+    @Test func layoutCommands() throws {
+        #expect(try Command.parse("layout tiles") == .layout(.set(.tiles)))
+        #expect(try Command.parse("layout save") == .layout(.save))
+        #expect(try Command.parse("layout reset") == .layout(.reset))
+        #expect(throws: Command.ParseError.self) { try Command.parse("layout save now") }
+        #expect(throws: Command.ParseError.self) { try Command.parse("layout bsp") }
+    }
+
     @Test func projectTargets() throws {
         #expect(try Command.parse("project --none") == .project(.none))
         #expect(try Command.parse("project next") == .project(.cycle(.next)))

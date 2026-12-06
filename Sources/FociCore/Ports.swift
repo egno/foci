@@ -25,6 +25,8 @@ public protocol StateStore: AnyObject {
 @MainActor
 public protocol ConfigSource: AnyObject {
     func load() throws -> Config
+    /// Writes the layout a workspace starts with under a project into the config file.
+    func saveLayout(_ layout: Layout, project: String, workspace: String) throws
 }
 
 public protocol Clock: Sendable {

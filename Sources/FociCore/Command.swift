@@ -23,7 +23,13 @@ public enum DisplayTarget: Equatable, Sendable {
 }
 
 public enum Command: Equatable, Sendable {
-    public enum LayoutChange: Equatable, Sendable { case set(LayoutKind), toggle, toggleOrientation }
+    public enum LayoutChange: Equatable, Sendable {
+        case set(LayoutKind), toggle, toggleOrientation
+        /// Back to the config's layout and tile sizes for the focused workspace under the active project.
+        case reset
+        /// Write the focused workspace's layout and tile sizes into the config, under the active project.
+        case save
+    }
     public enum ProjectTarget: Equatable, Sendable { case named(String), none, cycle(Direction), backAndForth }
     public enum WorkspaceTarget: Equatable, Sendable {
         case named(String), cycle(Direction), backAndForth
@@ -149,7 +155,10 @@ public enum Command: Equatable, Sendable {
             case "maximized": return .layout(.set(.maximized))
             case "toggle": return .layout(.toggle)
             case "toggle-orientation": return .layout(.toggleOrientation)
-            case let a: throw ParseError(description: "layout: expected tiles|maximized|toggle|toggle-orientation, got '\(a)'")
+            case "reset": return .layout(.reset)
+            case "save": return .layout(.save)
+            case let a:
+                throw ParseError(description: "layout: expected tiles|maximized|toggle|toggle-orientation|reset|save, got '\(a)'")
             }
         case "resize":
             let a = try one()

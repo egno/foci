@@ -165,6 +165,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         layoutMenu.addItem(command("Tiles", "layout tiles", checked: layout.kind == .tiles))
         layoutMenu.addItem(command("Rotate Tiles", "layout toggle-orientation"))
         layoutMenu.addItem(command("Balance Tiles", "balance", enabled: layout.kind == .tiles))
+        layoutMenu.addItem(.separator())
+        let inProject = engine.activeProject.map { " in \($0.uppercased())" } ?? ""
+        layoutMenu.addItem(command(
+            "Save Layout\(inProject) to Config", "layout save", enabled: engine.activeProject != nil))
+        layoutMenu.addItem(command("Reset Layout\(inProject) to Config", "layout reset"))
         let layoutItem = NSMenuItem(
             title: "Layout · \(engine.focusedWorkspace): \(layout.kind == .tiles ? "Tiles" : "Maximized")",
             action: nil, keyEquivalent: "")

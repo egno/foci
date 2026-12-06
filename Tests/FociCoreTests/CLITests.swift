@@ -63,6 +63,9 @@ struct CLIHandlerTests {
     @Test func releasePageOfAVersion() {
         #expect(CLIRequest.releaseURL(version: "1.0.2") == "https://github.com/egno/foci/releases/tag/v1.0.2")
         #expect(CLIRequest.releaseURL(version: "dev") == "https://github.com/egno/foci/releases")
+        // A build past a release has no page of its own.
+        #expect(CLIRequest.releaseURL(version: "1.0.4-2-g0fb8ab8") == "https://github.com/egno/foci/releases")
+        #expect(CLIRequest.releaseURL(version: "1.0.4-dirty") == "https://github.com/egno/foci/releases")
     }
 
     @Test func windowFilters() {

@@ -43,8 +43,10 @@ public struct Planner: Sendable {
         for (ws, windows) in tiled.sorted(by: { $0.key < $1.key }) {
             let ordered = windows.sorted { ($0.1.seq, $0.0) < ($1.1.seq, $1.0) }
             let front = frontOf(ws).flatMap { id in ordered.firstIndex { $0.0 == id } } ?? 0
+            let layout = layoutOf(ws)
             let frames = layoutFrames(
-                weights: ordered.map(\.1.weight), layout: layoutOf(ws), on: displayOf(ws), front: front)
+                weights: ordered.enumerated().map { $1.1.weight ?? layout.weight(at: $0) },
+                layout: layout, on: displayOf(ws), front: front)
             shown += zip(ordered, frames).map { Target(id: $0.0.0, frame: $0.1, visible: true) }
         }
         return shown + hidden

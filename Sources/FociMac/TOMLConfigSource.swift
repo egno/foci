@@ -35,6 +35,14 @@ public final class TOMLConfigSource: ConfigSource {
         return try Self.parse(text)
     }
 
+    /// Edits the config file in place, see `ConfigEditor`. A config that is a symlink (dotfiles) stays one.
+    public func saveLayout(_ layout: Layout, project: String, workspace: String) throws {
+        let file = url.resolvingSymlinksInPath()
+        let text = try String(contentsOf: file, encoding: .utf8)
+        let edited = try ConfigEditor.settingLayout(layout, project: project, workspace: workspace, in: text)
+        try edited.write(to: file, atomically: true, encoding: .utf8)
+    }
+
     public static func parse(_ text: String) throws -> Config {
         try checkTableHeaders(text)
         let root: TOMLTable
@@ -103,17 +111,11 @@ public final class TOMLConfigSource: ConfigSource {
                 } else {
                     let wt = try table(v, "workspaces.\(name)")
                     let at = "workspaces.\(name)"
-                    try checkKeys(wt, ["display", "layout", "orientation"], at: at)
+                    try checkKeys(wt, ["display", "layout", "orientation", "weights"], at: at)
                     c.workspaces[name] = DisplaySpec(parsing: try wt["display"].map { try string($0, "display") } ?? "main")
-                    if wt["layout"] != nil || wt["orientation"] != nil {
+                    if wt["layout"] != nil || wt["orientation"] != nil || wt["weights"] != nil {
                         var layout = c.defaultLayout
-                        if let l = wt["layout"] { layout.kind = try layoutKind(l, "\(at).layout") }
-                        if let o = wt["orientation"] {
-                            guard let v = Orientation(rawValue: try string(o, "\(at).orientation")) else {
-                                throw ConfigError("\(at).orientation: expected auto, horizontal or vertical")
-                            }
-                            layout.orientation = v
-                        }
+                        try applyLayoutKeys(wt, to: &layout, at: at)
                         c.workspaceLayouts[name] = layout
                     }
                 }
@@ -127,7 +129,9 @@ public final class TOMLConfigSource: ConfigSource {
 
         if let projects = root["projects"] {
             guard let arr = projects.array else { throw ConfigError("'projects' must be an array: use [[projects]]") }
-            for (i, p) in arr.enumerated() { c.projects.append(try parseProject(try table(p, "projects[\(i)]"))) }
+            for (i, p) in arr.enumerated() {
+                c.projects.append(try parseProject(try table(p, "projects[\(i)]"), in: c))
+            }
         }
 
         if let v = root["leader"] {
@@ -266,12 +270,30 @@ public final class TOMLConfigSource: ConfigSource {
         return a
     }
 
-    private static func parseProject(_ t: TOMLTable) throws -> ProjectDef {
-        try checkKeys(t, ["name", "apps", "key"], at: "projects")
+    private static func parseProject(_ t: TOMLTable, in config: Config) throws -> ProjectDef {
+        try checkKeys(t, ["name", "apps", "key", "layouts"], at: "projects")
         guard let name = t["name"]?.string else { throw ConfigError("every [[projects]] needs a name") }
         let at = "project '\(name)'"
         var p = ProjectDef(name: name, key: try t["key"].map { try string($0, "\(at).key") })
         guard KeyCombo(parsing: p.key) != nil else { throw ConfigError("\(at): bad key '\(p.key)'") }
+        if let v = t["layouts"] {
+            // Workspace → a layout. What it doesn't name it takes from the workspace's layout, or the default.
+            let lt = try table(v, "\(at).layouts")
+            for ws in lt.keys {
+                let base = config.workspaceLayouts[ws] ?? config.defaultLayout
+                let entryAt = "\(at).layouts.\(ws)"
+                let value = lt[ws]!
+                var layout = base
+                if value.string != nil {
+                    layout.kind = try layoutKind(value, entryAt)
+                } else {
+                    let entry = try table(value, entryAt)
+                    try checkKeys(entry, ["layout", "orientation", "weights"], at: entryAt)
+                    try applyLayoutKeys(entry, to: &layout, at: entryAt)
+                }
+                p.layouts[ws] = layout
+            }
+        }
         if let apps = t["apps"] {
             guard let arr = apps.array else { throw ConfigError("\(at): 'apps' must be an array") }
             for item in arr {
@@ -293,6 +315,25 @@ public final class TOMLConfigSource: ConfigSource {
             }
         }
         return p
+    }
+
+    /// `layout`, `orientation` and `weights` of a table, over `layout`.
+    private static func applyLayoutKeys(_ t: TOMLTable, to layout: inout Layout, at: String) throws {
+        if let l = t["layout"] { layout.kind = try layoutKind(l, "\(at).layout") }
+        if let o = t["orientation"] {
+            guard let v = Orientation(rawValue: try string(o, "\(at).orientation")) else {
+                throw ConfigError("\(at).orientation: expected auto, horizontal or vertical")
+            }
+            layout.orientation = v
+        }
+        if let w = t["weights"] {
+            guard let a = w.array else { throw ConfigError("\(at).weights: expected an array of numbers") }
+            let weights = try a.map { try number($0, "\(at).weights") }
+            guard weights.allSatisfy({ $0 > 0 && $0.isFinite }) else {
+                throw ConfigError("\(at).weights: expected numbers greater than 0")
+            }
+            layout.weights = weights
+        }
     }
 
     // MARK: - Helpers

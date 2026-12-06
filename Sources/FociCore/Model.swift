@@ -204,9 +204,22 @@ public enum Orientation: String, Codable, Sendable {
 public struct Layout: Equatable, Codable, Sendable {
     public var kind: LayoutKind
     public var orientation: Orientation
+    /// Tile sizes relative to each other, by position in the tile order; positions past the end count 1. Empty: all
+    /// tiles the same size. A window that was resized keeps its own `WindowRecord.weight` instead.
+    public var weights: [Double]
 
-    public init(_ kind: LayoutKind = .maximized, orientation: Orientation = .auto) {
-        self.kind = kind; self.orientation = orientation
+    public init(_ kind: LayoutKind = .maximized, orientation: Orientation = .auto, weights: [Double] = []) {
+        self.kind = kind; self.orientation = orientation; self.weights = weights
+    }
+
+    public func weight(at index: Int) -> Double { index < weights.count ? weights[index] : 1 }
+
+    // Missing keys take their defaults, so state files from older versions stay readable.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(LayoutKind.self, forKey: .kind)
+        orientation = try c.decodeIfPresent(Orientation.self, forKey: .orientation) ?? .auto
+        weights = try c.decodeIfPresent([Double].self, forKey: .weights) ?? []
     }
 }
 
@@ -224,8 +237,8 @@ public struct WindowRecord: Equatable, Codable, Sendable {
     public var floatingFrame: Rect?
     /// Order within the workspace: window cycling and tile order. Starts as creation order.
     public var seq: Int = 0
-    /// Relative tile size.
-    public var weight: Double = 1
+    /// Relative tile size once the window was resized (or balanced); nil: the size the layout gives its position.
+    public var weight: Double?
 
     public init(owner: String?, workspace: String, app: String? = nil, floating: Bool = false, seq: Int = 0) {
         self.owner = owner; self.workspace = workspace; self.app = app; self.floating = floating; self.seq = seq
@@ -241,7 +254,7 @@ public struct WindowRecord: Equatable, Codable, Sendable {
         manual = try c.decodeIfPresent(Bool.self, forKey: .manual) ?? false
         floatingFrame = try c.decodeIfPresent(Rect.self, forKey: .floatingFrame)
         seq = try c.decodeIfPresent(Int.self, forKey: .seq) ?? 0
-        weight = try c.decodeIfPresent(Double.self, forKey: .weight) ?? 1
+        weight = try c.decodeIfPresent(Double.self, forKey: .weight)
     }
 }
 
@@ -277,7 +290,8 @@ public struct State: Equatable, Codable, Sendable {
     public var windows: [WindowID: WindowRecord] = [:]
     /// Last focused window per "project|workspace".
     public var lastFocused: [String: WindowID] = [:]
-    /// Layout chosen at runtime per "project|workspace". Overrides the config.
+    /// Layout chosen at runtime per "project|workspace". Overrides the config (kind and orientation; the tile sizes
+    /// are the windows' own, or the config's).
     public var layouts: [String: Layout] = [:]
     /// What each project ("" = no project) showed when it was last active; restored when it becomes active again.
     public var projectViews: [String: ProjectView] = [:]

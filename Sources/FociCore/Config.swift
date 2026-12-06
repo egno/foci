@@ -13,7 +13,8 @@ public struct Config: Equatable, Sendable {
     public var displayOrder: [String] = []
     /// Workspace name → display spec, see `DisplaySpec`. Every workspace lives on exactly one display.
     public var workspaces: [String: DisplaySpec] = [:]
-    /// Initial layout per workspace; `defaultLayout` for the rest. `layout` commands override both at runtime.
+    /// Initial layout per workspace; `defaultLayout` for the rest. A project's `layouts` and the `layout` commands
+    /// override both, see `layout(of:project:)`.
     public var workspaceLayouts: [String: Layout] = [:]
     public var defaultLayout = Layout()
     public var apps: [String: AppDef] = [:]
@@ -53,6 +54,11 @@ public struct Config: Equatable, Sendable {
     public init() {}
 
     public func project(_ name: String) -> ProjectDef? { projects.first { $0.name == name } }
+
+    /// The layout a workspace starts with under a project: the project's own, else the workspace's, else the default.
+    public func layout(of workspace: String, project: String?) -> Layout {
+        project.flatMap { self.project($0)?.layouts[workspace] } ?? workspaceLayouts[workspace] ?? defaultLayout
+    }
 
     /// Problems that don't prevent loading but make the config ambiguous.
     public func validate() -> [String] {
@@ -185,9 +191,12 @@ public struct ProjectDef: Equatable, Sendable {
     public var apps: [ProjectAppRef]
     /// The key `{project}` in a binding stands for; the first letter of the name unless set.
     public var key: String
+    /// Workspace → the layout it starts with in this project, `layout save` writes these.
+    public var layouts: [String: Layout]
 
-    public init(name: String, apps: [ProjectAppRef] = [], key: String? = nil) {
+    public init(name: String, apps: [ProjectAppRef] = [], key: String? = nil, layouts: [String: Layout] = [:]) {
         self.name = name; self.apps = apps; self.key = key ?? String(name.prefix(1)).lowercased()
+        self.layouts = layouts
     }
 
     public func ref(_ app: String) -> ProjectAppRef? { apps.first { $0.app == app } }
