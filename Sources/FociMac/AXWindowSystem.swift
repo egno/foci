@@ -58,10 +58,9 @@ public final class AXWindowSystem: WindowSystem {
         let pids = Set(running.map(\.processIdentifier))
         for pid in apps.keys where !pids.contains(pid) { forget(pid) }
 
-        // On a native fullscreen Space, AX lists only that Space's windows. The others still exist: keep what we
-        // saw of them, so their records survive and a workspace switch can focus one (that leaves the Space).
-        // shortcut: a window closed meanwhile stays until the user leaves the Space; check CGWindowList if it matters.
-        let onFullscreenSpace = (focusedElement()?.attribute("AXFullScreen") as Bool?) == true
+        let previous = lastSeen
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        var onFullscreenSpace = false
         var summary: [String] = []
         for app in running {
             let pid = app.processIdentifier
@@ -96,11 +95,13 @@ public final class AXWindowSystem: WindowSystem {
                 }
                 let id = WindowID(raw)
                 let frame = Rect(x: pos.x, y: pos.y, width: size.width, height: size.height)
-                let frozen = app.isHidden || (w.attribute(kAXMinimizedAttribute) as Bool?) == true
-                    || (w.attribute("AXFullScreen") as Bool?) == true
+                let fullscreen = (w.attribute("AXFullScreen") as Bool?) == true
+                onFullscreenSpace = onFullscreenSpace || (fullscreen && pid == frontPID)
+                let frozen = app.isHidden || (w.attribute(kAXMinimizedAttribute) as Bool?) == true || fullscreen
                 let facts = WindowFacts(
                     id: id, pid: pid, bundleID: app.bundleIdentifier, appName: name, appArgs: commandLine,
-                    title: (w.attribute(kAXTitleAttribute) as String?) ?? "", frame: frame, isFrozen: frozen)
+                    title: (w.attribute(kAXTitleAttribute) as String?) ?? "", frame: frame, isFrozen: frozen,
+                    isFullscreen: fullscreen)
                 result.append(facts)
                 summary.append("\(name)[\(pid)]: \(id) \(subrole ?? "") \(frame)\(frozen ? " frozen" : "")")
                 let entry = Entry(element: w, pid: pid, frame: frame)
@@ -108,14 +109,26 @@ public final class AXWindowSystem: WindowSystem {
                 appSeen[id] = (entry, facts)
                 observeWindow(id, w, pid)
             }
-            if onFullscreenSpace {
-                for (id, e) in lastSeen[pid] ?? [:] where appSeen[id] == nil {
-                    seen[id] = e.entry
-                    appSeen[id] = e
-                    result.append(e.facts)
-                }
-            }
             lastSeen[pid] = appSeen
+        }
+        // AX lists only the current Space's windows: on a fullscreen Space (a fullscreen window of the front app;
+        // not the focused window's state, it may be a transition window) the desktop's, elsewhere the fullscreen
+        // ones. While the window server still has them, keep what we saw of them, so their records survive and
+        // focusing one switches to its Space. Not every vanished window: a background tab vanishes too.
+        let missing = previous.filter { pids.contains($0.key) }.flatMap { pid, old in
+            old.filter { lastSeen[pid]?[$0.key] == nil && (onFullscreenSpace || $0.value.facts.isFullscreen) }
+                .map { (pid, $0.key, $0.value) }
+        }
+        if !missing.isEmpty {
+            let existing = Set(
+                ((CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]]) ?? [])
+                    .compactMap { $0[kCGWindowNumber as String] as? UInt32 })
+            for (pid, id, e) in missing where existing.contains(id.raw) {
+                seen[id] = e.entry
+                lastSeen[pid, default: [:]][id] = e
+                result.append(e.facts)
+                summary.append("\(e.facts.appName)[\(pid)]: \(id) kept from another Space")
+            }
         }
         let joined = summary.sorted().joined(separator: "\n")
         if joined != lastSummary {
@@ -128,12 +141,11 @@ public final class AXWindowSystem: WindowSystem {
     }
 
     public func focusedWindow() -> WindowID? {
-        focusedElement()?.windowID.map(WindowID.init)
-    }
-
-    private func focusedElement() -> AXUIElement? {
-        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != ownPID else { return nil }
-        return appElement(app.processIdentifier).attribute(kAXFocusedWindowAttribute)
+        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != ownPID,
+            let w: AXUIElement = appElement(app.processIdentifier).attribute(kAXFocusedWindowAttribute),
+            let raw = w.windowID
+        else { return nil }
+        return WindowID(raw)
     }
 
     public func setFrame(_ id: WindowID, _ frame: Rect) {

@@ -137,7 +137,7 @@ def test_I3(h):
 
 @fixture("aw", "aw2", "at")
 def test_I5(h):
-    """I5 Workspace switch from a fullscreen Space: the other windows keep their records, the target is focused."""
+    """I5 Workspace switch from and back to a fullscreen Space: records survive both ways, the target is focused."""
     pa = h.probes["pa"]
     pa.cmd("fullscreen", "alpha - web")
     _wait_frozen(h, "aw", True, timeout=15)
@@ -146,6 +146,10 @@ def test_I5(h):
     h.cmd("workspace x")
     _wait_focused(h, "at", timeout=10)
     h.shown("at")
+    h.settle_os(12)  # aw is on its own Space now
+    h.eq((h.rec("aw")["workspace"], h.rec("aw")["frozen"]), ("w", True), "aw (workspace, frozen) seen from x")
+    h.cmd("workspace w")
+    _wait_focused(h, "aw", timeout=10)
     pa.cmd("fullscreen", "alpha - web")
     _wait_frozen(h, "aw", False, timeout=15)
 

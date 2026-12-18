@@ -547,7 +547,8 @@ again. (The window gets a Space of its own; the other windows vanish from Access
 starts a new window when the only alpha `web` window is minimized.
 
 **I5 Workspace switch from a fullscreen Space.** Fullscreen `aw`, wait past the missing-window grace: `aw2` and `at`
-keep their records. `workspace x`: `at` is focused and shown, macOS leaves the fullscreen Space.
+keep their records. `workspace x`: `at` is focused and shown, macOS leaves the fullscreen Space. Wait again: `aw`
+keeps its record (frozen, `w`). `workspace w`: `aw` is focused, macOS goes back to its Space.
 
 ---
 

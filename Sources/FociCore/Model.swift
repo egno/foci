@@ -179,13 +179,16 @@ public struct WindowFacts: Equatable, Sendable {
     public var frame: Rect
     /// Minimized, app hidden (Cmd-H) or native fullscreen: Foci keeps its record but doesn't move it.
     public var isFrozen: Bool
+    /// Native fullscreen (also frozen): on a Space of its own, which focusing it switches to.
+    public var isFullscreen: Bool
 
     public init(
         id: WindowID, pid: Int32, bundleID: String?, appName: String, appArgs: String, title: String, frame: Rect,
-        isFrozen: Bool = false
+        isFrozen: Bool = false, isFullscreen: Bool = false
     ) {
         self.id = id; self.pid = pid; self.bundleID = bundleID; self.appName = appName
-        self.appArgs = appArgs; self.title = title; self.frame = frame; self.isFrozen = isFrozen
+        self.appArgs = appArgs; self.title = title; self.frame = frame; self.isFrozen = isFrozen || isFullscreen
+        self.isFullscreen = isFullscreen
     }
 }
 

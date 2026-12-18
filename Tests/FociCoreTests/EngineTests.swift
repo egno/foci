@@ -530,6 +530,22 @@ struct FrozenWindowTests {
         h.engine.refresh()
         #expect(!Planner(displays: h.ws.displayList, gap: 0).isOnScreen(h.ws.frame(1)))
     }
+
+    @Test func switchingToAWorkspaceFocusesItsFullscreenWindow() {
+        let h = Harness()
+        h.engine.run("workspace w")
+        h.ws.open(1, bundle: "com.example.video", title: "Movie")
+        h.engine.refresh()
+        let frame = h.ws.frame(1)
+        h.ws.windowList[0].isFrozen = true
+        h.ws.windowList[0].isFullscreen = true
+        h.engine.run("workspace x")
+        h.ws.focusCalls = []
+        h.engine.run("workspace w")
+        #expect(h.record(1)?.workspace == "w")
+        #expect(h.ws.focusCalls == [WindowID(1)])
+        #expect(h.ws.frame(1) == frame)
+    }
 }
 
 @MainActor

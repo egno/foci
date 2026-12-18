@@ -860,7 +860,11 @@ public final class Engine {
 
     /// The window last focused in this workspace under the active project, else the first one.
     private func focusBest(in ws: String) {
-        let candidates = visibleWindows(in: ws)
+        // A fullscreen window counts too: focusing it switches to its Space.
+        let fullscreen = state.windows
+            .filter { $0.value.workspace == ws && isVisible($0.value) && facts[$0.key]?.isFullscreen == true }
+            .sorted { $0.value.seq < $1.value.seq }.map(\.key)
+        let candidates = visibleWindows(in: ws) + fullscreen
         if let id = state.lastFocused[State.focusKey(project: state.activeProject, workspace: ws)],
             candidates.contains(id)
         {
