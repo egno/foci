@@ -546,6 +546,9 @@ again. (The window gets a Space of its own; the other windows vanish from Access
 **I4 Frozen windows don't count.** `list-workspaces` windows count and `focus next` exclude them; `launch web`
 starts a new window when the only alpha `web` window is minimized.
 
+**I5 Workspace switch from a fullscreen Space.** Fullscreen `aw`, wait past the missing-window grace: `aw2` and `at`
+keep their records. `workspace x`: `at` is focused and shown, macOS leaves the fullscreen Space.
+
 ---
 
 ## J. Displays

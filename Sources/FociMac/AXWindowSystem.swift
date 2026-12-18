@@ -58,6 +58,10 @@ public final class AXWindowSystem: WindowSystem {
         let pids = Set(running.map(\.processIdentifier))
         for pid in apps.keys where !pids.contains(pid) { forget(pid) }
 
+        // On a native fullscreen Space, AX lists only that Space's windows. The others still exist: keep what we
+        // saw of them, so their records survive and a workspace switch can focus one (that leaves the Space).
+        // shortcut: a window closed meanwhile stays until the user leaves the Space; check CGWindowList if it matters.
+        let onFullscreenSpace = (focusedElement()?.attribute("AXFullScreen") as Bool?) == true
         var summary: [String] = []
         for app in running {
             let pid = app.processIdentifier
@@ -104,6 +108,13 @@ public final class AXWindowSystem: WindowSystem {
                 appSeen[id] = (entry, facts)
                 observeWindow(id, w, pid)
             }
+            if onFullscreenSpace {
+                for (id, e) in lastSeen[pid] ?? [:] where appSeen[id] == nil {
+                    seen[id] = e.entry
+                    appSeen[id] = e
+                    result.append(e.facts)
+                }
+            }
             lastSeen[pid] = appSeen
         }
         let joined = summary.sorted().joined(separator: "\n")
@@ -117,11 +128,12 @@ public final class AXWindowSystem: WindowSystem {
     }
 
     public func focusedWindow() -> WindowID? {
-        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != ownPID,
-            let w: AXUIElement = appElement(app.processIdentifier).attribute(kAXFocusedWindowAttribute),
-            let raw = w.windowID
-        else { return nil }
-        return WindowID(raw)
+        focusedElement()?.windowID.map(WindowID.init)
+    }
+
+    private func focusedElement() -> AXUIElement? {
+        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != ownPID else { return nil }
+        return appElement(app.processIdentifier).attribute(kAXFocusedWindowAttribute)
     }
 
     public func setFrame(_ id: WindowID, _ frame: Rect) {

@@ -135,6 +135,21 @@ def test_I3(h):
     h.shown("aw2")
 
 
+@fixture("aw", "aw2", "at")
+def test_I5(h):
+    """I5 Workspace switch from a fullscreen Space: the other windows keep their records, the target is focused."""
+    pa = h.probes["pa"]
+    pa.cmd("fullscreen", "alpha - web")
+    _wait_frozen(h, "aw", True, timeout=15)
+    h.settle_os(12)  # longer than the engine's grace for missing windows
+    h.eq((h.rec("aw2")["workspace"], h.rec("at")["workspace"]), ("w", "x"), "aw2, at workspaces on the fullscreen Space")
+    h.cmd("workspace x")
+    _wait_focused(h, "at", timeout=10)
+    h.shown("at")
+    pa.cmd("fullscreen", "alpha - web")
+    _wait_frozen(h, "aw", False, timeout=15)
+
+
 @fixture("aw", "aw2", "te")
 def test_I4(h):
     """I4 Frozen windows don't count: not in the window count, not by `focus next`, `launch web` starts a new one."""

@@ -845,10 +845,11 @@ class Harness:
 
     def display_of(self, workspace):
         """The `Display` a workspace lives on, from list-workspaces."""
+        ids = {d["name"]: d["id"] for d in self.status()["displays"]}  # Foci labels displays (`built-in`, `ext 1`)
         for w in self.workspaces():
             if w["name"] == workspace:
                 for d in self.displays():
-                    if d.name == w["display"]:
+                    if d.id == ids.get(w["display"]):
                         return d
         raise Fail("no workspace %r" % workspace)
 
