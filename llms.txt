@@ -1,0 +1,189 @@
+# Foci
+
+> Foci is a keyboard-first window manager for macOS 14+. It shows one project at a time: every window is either
+> linked to one project or unlinked, and switching projects shows that project's windows and hides the others.
+> Workspaces are letters (AeroSpace style), one shown per display. It is configured in one TOML file and driven
+> by a leader key with submenus or by the `foci` CLI.
+
+This file tells an LLM how to install, configure and use Foci. The README has the full description:
+https://github.com/egno/foci/blob/main/README.md. The default config, with a comment on every key, is
+https://github.com/egno/foci/blob/main/Sources/FociMac/DefaultConfig.swift (Foci writes it to the config path on
+first start).
+
+## Model
+
+- **Project**: a named set of windows (`[[projects]]`). One project is active, or none.
+- **Linked / unlinked window**: a linked window belongs to one project and shows only while that project is active.
+  An unlinked window (chat, mail, settings) is never hidden by a project switch.
+- **Link rules**: an app's `args` and `title` regexes with `{project}` link windows to projects automatically, also
+  after the app restarts. `link <project>` / `unlink` override them by hand.
+- **Workspace**: a one-character name (`w`, `c`, `x`). Each lives on one display; each display shows one workspace.
+  Names are shared by all projects: `w` shows the active project's windows on `w`, plus unlinked ones.
+- **Layout** per project and workspace: `maximized` (an accordion: windows fill the display) or `tiles`.
+- **Hidden windows** are parked off-screen in a display corner. On quit Foci puts every window back on screen.
+
+## Install
+
+```sh
+brew install --cask egno/tap/foci   # also puts the `foci` CLI on PATH
+open /Applications/Foci.app
+```
+
+Then the user must turn Foci on in System Settings → Privacy & Security → Accessibility (only a person can do this).
+Until then the menu bar shows `Foci ⚠ Accessibility`. Do not run Foci together with AeroSpace or yabai.
+
+## Files
+
+| What | Where |
+|---|---|
+| Config | `~/.config/foci/config.toml`, reloaded automatically on save |
+| State (links, active project, workspaces, layouts) | `~/Library/Application Support/Foci/state.json` (Foci owns it: don't edit) |
+| CLI socket | `~/Library/Application Support/Foci/foci.sock` |
+| Log | `log stream --level info --predicate 'subsystem == "dev.foci"'` |
+
+`FOCI_HOME=<dir>` moves the config, state and socket into `<dir>`: use it to try a config without touching the
+user's Foci (stop theirs first: one instance per home, and two instances fight over the same windows).
+
+## How to change the config (for agents)
+
+1. Read the whole `config.toml` first. Edit it in place: it is the user's file, with comments. Never replace it with
+   a new file and never drop keys or comments you did not mean to change.
+2. Find the facts for app rules from the running app, not from memory:
+   - `foci list-windows --json` gives each window's `id`, `app`, `bundleId`, `pid`, `title`, `project`, `workspace`.
+   - `ps -o args= -p <pid>` gives the command line that an `args` rule matches.
+   - `osascript -e 'id of app "Google Chrome"'` gives a bundle ID of an app that is not running.
+3. Put `[apps.<name>]` tables in the Apps section, before the first `[[projects]]`. Any table after a
+   `[[projects]]` header belongs to that project only if it is `[projects.<...>]` (for example `[projects.layouts]`).
+4. Add the app to a project's `apps` list. An app without `{project}` in its rules belongs to the one project
+   that lists it.
+5. Check: `foci reload-config` prints the problems (also shown in the menu bar menu with ⚠). Then
+   `foci list-windows --json` must show the windows with the expected `project` and `workspace`.
+
+## Config reference
+
+Top-level keys (defaults in parentheses):
+
+```toml
+start-at-login = true
+menu-bar-style = 'squares'        # 'i3' | 'squares' | 'text'
+gap = 0                           # points between tiles
+accordion-padding = 30            # points of the windows behind a maximized one, left and right
+default-layout = 'maximized'      # 'maximized' | 'tiles'
+key-hints = true
+key-hints-delay = 300             # ms before the key hint popup shows
+leader-timeout = 5000             # ms before an open submenu closes (0 = never)
+repeat-timeout = 1000             # ms that repeat keys stay bound
+focus-history = 10                # windows that 'focus-back' remembers
+leader = ['right-cmd', 'f20', 'ctrl-esc']   # a modifier tapped alone ('left-cmd' ... 'right-shift'),
+                                            # an F-key, a combo, or 'hold-<key>' ('hold-space')
+hold-delay = 250                  # ms for 'hold-<key>' leaders
+# browser = 'chrome'              # app for links outside any project (URL router)
+# display-order = ['built-in', 'ext 2', 'ext 1']
+```
+
+Workspaces → display: `'main'`, `'secondary'`, a display number, `'built-in'`, `'ext N'` or part of the model name.
+The long form also sets the layout:
+
+```toml
+[workspaces]
+w = 'main'
+x = { display = 'secondary', layout = 'tiles', orientation = 'vertical', weights = [2, 1] }
+```
+
+Apps:
+
+```toml
+[apps.chrome]                     # one shared process; windows linked by title
+bundle-id = 'com.google.Chrome'
+title = '^{project} - Google Chrome$'   # regex; {project} = the project's name
+workspace = 'w'                   # where its new windows go
+new-windows = 'active-project'    # or 'unlinked' (default): new windows matching no rule
+launch = 'open -na "Google Chrome" --args --new-window'      # for a project; $FOCI_PROJECT is set
+global-launch = 'open -na "Google Chrome" --args --new-window' # when no project uses it
+open-url = 'open -a "Google Chrome" {url}'   # {url} is already quoted; name the app, a bare 'open {url}' loops
+global-open-url = 'open -a "Google Chrome" {url}'
+
+[apps.kitty]                      # one process per project; windows linked by the command line
+bundle-id = 'net.kovidgoyal.kitty'
+args = '--instance-group[= ]{project}( |$)'
+workspace = 'x'
+launch = '/Applications/kitty.app/Contents/MacOS/kitty --single-instance --instance-group {project} --directory "$HOME"'
+
+[apps.vscode]
+bundle-id = 'com.microsoft.VSCode'
+args = '--user-data-dir[= ].*/\.vscode-projects/{project}( |$)'
+workspace = 'c'
+launch = 'code --user-data-dir "$HOME/.vscode-projects/{project}" {open}'   # {open} = the project's 'open' items
+
+[apps.settings]
+bundle-id = 'com.apple.systempreferences'
+floating = true                   # not part of the layout
+# manage = false                  # ignore the app completely
+```
+
+Projects (order = `project next|prev` order):
+
+```toml
+[[projects]]
+name = 'Work'
+key = 'w'                         # default: the first letter of the name
+apps = ['chrome', { app = 'vscode', open = ['~/src/work'] }, { app = 'kitty', autostart = false }]
+
+[projects.layouts]                # this project's layouts; 'layout save' writes here
+w = { layout = 'tiles', weights = [2, 1] }
+c = 'maximized'
+```
+
+`autostart` (default true): switching to the app's workspace launches the app if the project has no window of it.
+
+Bindings: `[mode.<name>.binding]`, key = a command script, an array of commands, or
+`{ run = '...', label = 'shown in key hints', repeat = true }`. `[mode.<name>] label = '...'` names a submenu,
+`sticky = true` keeps it open. Mode `main` holds the global hotkeys (they need a modifier, an F-key or a tapped
+modifier); other modes are submenus of single plain keys. In a key, `leader` stands for all leader keys,
+`'{workspace}'` for every workspace letter and `'{project}'` for each project's key (also replaced in the script).
+Key names: letters, `comma`, `period`, `minus`, `equal`, `quote`, `semicolon`, `slash`, `backtick`, `enter`,
+`space`, `tab`, `esc`, `backspace`, F-keys, with prefixes such as `ctrl-`, `alt-`, `cmd-`, `shift-`
+(`~` is `shift-backtick`, `|` is `shift-backslash`).
+
+## Commands
+
+Used in bindings and in `foci '<script>'`; separate several with `;`.
+
+```
+project <name>|--none|next|prev        project-back-and-forth
+workspace <ws>                          workspace-back-and-forth (= workspace back)
+move-to-workspace [--follow] <ws>       <ws>: a name, next|prev, back
+move-to-display [--follow] <display>    move-workspace-to-display <display>    focus-display <display>
+                                        <display>: next|prev, left|right|up|down, 1-9, main, secondary,
+                                        built-in, ext N, part of the model name
+focus next|prev    focus-app next|prev    focus-back    move next|prev
+layout tiles|maximized|toggle|toggle-orientation|save|reset    resize +N|-N    balance
+link [--follow] <project>|--active    unlink [--follow]    float    reveal
+launch <app>    mode <name>    reload-config    exec <shell command>
+```
+
+## CLI
+
+```sh
+foci 'workspace w; layout tiles'       # any command script
+foci run --window <id> 'link Work'     # target a window by ID instead of the focused one
+foci open <url>                        # open a link in the caller's project browser
+foci status [--json]                   # active project, mode, displays, focused window
+foci list-windows [--json] [--project <name> | --unlinked | --active] [--workspace <ws>] [--visible] [--pid <pid>]
+foci list-workspaces [--json]
+foci list-projects [--json]
+foci subscribe                         # one JSON status line per change (status bars)
+foci version
+```
+
+Exit codes: 0 ok, 1 command failed (the reason is on stderr), 2 usage error, 3 app not running.
+
+## Default keys
+
+The leader (right ⌘ tapped alone) opens the workspace menu: a letter shows that workspace, `enter` the last one,
+`,` `.` the previous/next window, `space` the last window. Leader twice opens the project menu: a project's key
+switches to it, `n` no project, `-` + key links the focused window to a project, `=` links it and follows.
+In the workspace menu `-` + letter moves the window to a workspace, `=` + letter takes it there. `'` opens the
+layout menu (`t` tiles, `m` maximized, `s` save to config, `r` reset). `;` starts the grammar
+`; VERB KIND TARGET`: verbs `f` focus, `m` move, `t` take, `s` send the workspace; kinds `w` window order,
+`s` workspace, `d` display, `p` project, `a` window of the same app.

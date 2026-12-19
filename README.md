@@ -237,6 +237,10 @@ runs them with a fixture app and its own `FOCI_HOME`; it stops your Foci meanwhi
 4. `make cask TAP=~/proj/homebrew-tap` updates `Casks/foci.rb` in [egno/homebrew-tap](https://github.com/egno/homebrew-tap)
    with the version and the DMG's checksum; commit and push the tap.
 
+## For LLMs
+
+[llms.txt](llms.txt) tells an LLM or a coding agent how to install, configure and use Foci.
+
 ## License
 
 [MIT](LICENSE)
