@@ -217,16 +217,9 @@ Core tests run the engine against in-memory fakes (`Tests/FociCoreTests/Fakes.sw
 the TOML config. `Tests/E2E` holds end-to-end scenarios against real windows (`SCENARIOS.md` is the spec, `make e2e`
 runs them with a fixture app and its own `FOCI_HOME`; it stops your Foci meanwhile).
 
-## Roadmap
+## Changes
 
-1. **M1:** projects, workspaces on 2 displays, maximized layout, link rules + manual linking, autostart,
-   hotkey modes, menu bar, state persistence.
-2. **M2:** tiling layout per project+workspace, move, resize, balance.
-3. **M3:** `foci` CLI over a Unix socket, `subscribe` for status bars.
-4. **M4:** URL router: open links in the opener project's browser window.
-5. **M5:** leader key with submenus, key hints, repeat keys; displays connected and disconnected at runtime.
-6. **M6 (0.2.0):** three and more displays: `built-in` / `ext N` names, `display-order`, display commands by number,
-   side or name, parking in a free corner; releases as a DMG and a Homebrew cask.
+What each version changed: [Releases](https://github.com/egno/foci/releases).
 
 ## Releasing
 
