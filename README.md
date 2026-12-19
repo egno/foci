@@ -2,6 +2,8 @@
 
 A small macOS window manager for working on one project at a time, keyboard first.
 
+![Foci with the default config: the leader key menu, workspaces w and t, tiles, switching from project Work to Pet and back](docs/demo.gif)
+
 - **Projects.** A window is either *linked* to one project or *unlinked*. Switching projects shows the target
   project's windows where they were and hides other projects' windows on all displays. Each project gets back
   the workspace it last showed on each display, the focused workspace and the window in front. Unlinked windows
