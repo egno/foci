@@ -236,3 +236,7 @@ runs them with a fixture app and its own `FOCI_HOME`; it stops your Foci meanwhi
 3. Tag `v<version>`, push the tag and attach both files to a GitHub release.
 4. `make cask TAP=~/proj/homebrew-tap` updates `Casks/foci.rb` in [egno/homebrew-tap](https://github.com/egno/homebrew-tap)
    with the version and the DMG's checksum; commit and push the tap.
+
+## License
+
+[MIT](LICENSE)
