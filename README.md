@@ -40,8 +40,8 @@ A small macOS window manager for working on one project at a time, keyboard firs
   `weights` are the sizes of the tiles in order (1 for missing ones). A window you resized (or balanced) keeps its
   size until `layout reset`. Foci never saves without checking: the edited file must parse to the old config plus
   the one layout, else nothing is written. Layouts in other forms (`[projects.layouts.w]`, dotted keys) are read,
-  but `layout save` won't edit them. The leader menu `; l` has `s` save and `r` reset (in new configs; add them to
-  `[mode.layout.binding]` in an existing one).
+  but `layout save` won't edit them. The layout menu (leader `'`, or `; l`) has `s` save and `r` reset (in new configs;
+  add them to `[mode.layout.binding]` in an existing one).
 - **Linking.** Rules over bundle ID, process arguments (`--user-data-dir`, `--instance-group`) and window title
   link windows automatically and re-link them after app restarts. `link <project>` / `unlink` override the rules
   by hand.
@@ -66,13 +66,14 @@ A small macOS window manager for working on one project at a time, keyboard firs
   | | `p` | project |
   | | `a` | window of the same app |
   | TARGET | a letter | workspace, project key |
-  | | `,` `.` | previous, next (they repeat, except moving a window without following it) |
+  | | `,` `.` | previous, next (they repeat, except moving a window to a workspace or display without following it) |
   | | `enter` | the last one |
   | | `n` | no project |
 
   So `; f s c` focuses workspace `c`, `; m s c` moves the window there, `; t p w` links it to project Work and
   switches to it, `; m p n` unlinks it, `; m w .` swaps it with the next window, `; s d .` sends the workspace
-  to the next display. `; l` layout, `; o` launch, `; c` config.
+  to the next display. `; l` layout, `; c` config (`r` reload, `e` edit). `; o` launch is commented out, with the
+  `[mode.launch]` example.
 
   The most used sequences have shortcuts, copies of grammar sequences. The leader menu is the workspace menu
   (`; f s`) and the leader twice the project menu (`; f p`); in both, `-` switches to moving the window and `=`
@@ -87,9 +88,9 @@ A small macOS window manager for working on one project at a time, keyboard firs
   | `space` | last window (`focus-back`) | `; f w enter` |
   | `~` `\|` | previous, next display | `; f d` |
   | `` ` `` `tab` | previous, next window of the focused app | `; f a` |
-  | leader | +project: a project's key, `enter` last project, `,` `.`, `n` no project; `-` link the window, `=` link and follow | `; f p` |
-  | `'` | +layout (`enter` toggle, `,` `.` resize) | `; l` |
-  | `/` | +launch: the active project's window of an app, keyed by its workspace (in the commented-out examples) | `; o` |
+  | leader | +project: a project's key, `enter` or `space` last project, `,` `.`, `n` no project; `-` link the window, `=` link and follow | `; f p` |
+  | `'` | +layout: `t` tiles, `m` maximized, `enter` toggle, `o` orientation, `b` balance, `,` `.` narrower, wider, `f` float, `s` save, `r` reset | `; l` |
+  | `/` | +launch: the active project's window of an app, keyed by its workspace. Commented out: uncomment `slash` and the `[mode.launch]` example | `; o` |
 
   In binding keys `leader` stands for all the leader keys, `{workspace}` for every letter
   (`'{workspace}' = 'workspace {workspace}'`) and `{project}` for each project's key: the first letter of its
